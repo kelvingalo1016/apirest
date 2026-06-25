@@ -1,0 +1,49 @@
+name: Deploy Spring Boot to AWS (Amazon Linux)
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: us-east-2              # <--- Actualizado a tu región real (Ohio)
+
+    - name: Deploy via SSH to EC2
+      uses: appleboy/ssh-action@v1.0.3
+      with:
+        host: ${{ secrets.EC2_HOST }}
+        username: ec2-user                  # <--- Tu usuario de Amazon Linux
+        key: ${{ secrets.EC2_SSH_KEY }}
+        script: |
+          # 1. Instalar git en el servidor si no viene preinstalado
+          sudo dnf install -y git
+          
+          # 2. Si la carpeta no existe, clonar el repositorio por primera vez
+          if [ ! -d "app-hola-mundo" ]; then
+            git clone https://github.com/${{ github.repository }}.git app-hola-mundo
+          fi
+          cd app-hola-mundo
+          
+          # 3. Forzar la descarga de la última versión del código en main
+          git fetch --all
+          git reset --hard origin/main
+          
+          # 4. Construir la imagen de Docker localmente en tu EC2
+          docker build -t springboot-hola-mundo .
+          
+          # 5. Detener y borrar el contenedor viejo si ya existía
+          docker stop app-container || true
+          docker rm app-container || true
+          
+          # 6. Encender el nuevo contenedor en el puerto 8080
+          docker run -d --name app-container -p 8080:8080 --restart unless-stopped springboot-hola-mundo
